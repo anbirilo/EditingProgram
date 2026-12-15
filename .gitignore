@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Артефакты работы приложения
+output/
+logs/
+tests/tmp/
+
+# IDE / ОС
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
