@@ -10,6 +10,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QComboBox,
     QDoubleSpinBox,
     QColorDialog,
     QFormLayout,
@@ -67,6 +68,19 @@ class SettingsPanel(QWidget):
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
+
+        # --- Кодирование ---
+        g0 = QGroupBox("Кодирование")
+        f0 = QFormLayout(g0)
+        self.encoder = QComboBox()
+        self.encoder.addItem("Авто (NVENC/QSV, иначе CPU)", "auto")
+        self.encoder.addItem("libx264 (CPU)", "libx264")
+        self.encoder.addItem("h264_nvenc (NVIDIA)", "h264_nvenc")
+        self.encoder.addItem("h264_qsv (Intel)", "h264_qsv")
+        idx = self.encoder.findData((cfg.encoder or "auto").lower())
+        self.encoder.setCurrentIndex(max(0, idx))
+        f0.addRow("Кодировщик", self.encoder)
+        root.addWidget(g0)
 
         # --- Нарезка ---
         g1 = QGroupBox("Нарезка")
@@ -153,6 +167,7 @@ class SettingsPanel(QWidget):
 
     def apply_to(self, cfg: Settings) -> Settings:
         """Скопировать значения виджетов в cfg и вернуть его же (для цепочки)."""
+        cfg.encoder = self.encoder.currentData()
         cfg.target_duration = float(self.target_duration.value())
         cfg.silence_min_duration = float(self.silence_min_duration.value())
         cfg.silence_threshold_db = float(self.silence_threshold_db.value())
@@ -177,6 +192,8 @@ class SettingsPanel(QWidget):
 
     def load_from(self, cfg: Settings) -> None:
         """Обновить виджеты из cfg."""
+        idx = self.encoder.findData((cfg.encoder or "auto").lower())
+        self.encoder.setCurrentIndex(max(0, idx))
         self.target_duration.setValue(int(cfg.target_duration))
         self.silence_min_duration.setValue(cfg.silence_min_duration)
         self.silence_threshold_db.setValue(cfg.silence_threshold_db)

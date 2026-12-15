@@ -73,10 +73,13 @@ class MainWindow(QMainWindow):
         al = QVBoxLayout(g_act)
         self.btn_analyze = QPushButton("Анализировать")
         self.btn_export = QPushButton("Экспорт…")
+        self.btn_batch = QPushButton("Пакетная обработка…")
         self.btn_analyze.clicked.connect(self._on_analyze)
         self.btn_export.clicked.connect(self._on_export)
+        self.btn_batch.clicked.connect(self._on_batch)
         al.addWidget(self.btn_analyze)
         al.addWidget(self.btn_export)
+        al.addWidget(self.btn_batch)
         left_lay.addWidget(g_act)
 
         self._settings_panel = SettingsPanel(self.cfg)
@@ -149,11 +152,13 @@ class MainWindow(QMainWindow):
 
     def _update_actions(self) -> None:
         has_main = Path(self.ed_main.text()).is_file() if self.ed_main.text() else False
-        self.btn_analyze.setEnabled(has_main and self._worker is None)
-        self.btn_export.setEnabled(has_main and self._plan is not None and self._worker is None)
+        busy = self._worker is None
+        self.btn_analyze.setEnabled(has_main and busy)
+        self.btn_export.setEnabled(has_main and self._plan is not None and busy)
+        self.btn_batch.setEnabled(busy)
 
     def _set_busy(self, busy: bool) -> None:
-        for w in (self.btn_analyze, self.btn_export, self.timeline,
+        for w in (self.btn_analyze, self.btn_export, self.btn_batch, self.timeline,
                   self._settings_panel, self.ed_main, self.ed_bottom, self.ed_music):
             w.setEnabled(not busy)
         self._bar.setVisible(busy)
@@ -237,6 +242,16 @@ class MainWindow(QMainWindow):
     def _on_exported(self, path: str) -> None:
         self.statusBar().showMessage(f"Готово: {path}", 15000)
         QMessageBox.information(self, "Экспорт завершён", f"Ролик сохранён:\n{path}")
+
+    # ---------------- пакетная обработка ----------------
+
+    def _on_batch(self) -> None:
+        from ui.batch_dialog import BatchDialog
+
+        self.cfg = self._settings_panel.apply_to(self.cfg)
+        dlg = BatchDialog(replace(self.cfg), self.ed_bottom.text(),
+                          self.ed_music.text() or None, self)
+        dlg.exec()
 
     # ---------------- прогресс/ошибки/пресеты ----------------
 

@@ -9,6 +9,8 @@ __pycache__/
 output/
 logs/
 tests/tmp/
+build/
+dist/
 
 # IDE / ОС
 .idea/

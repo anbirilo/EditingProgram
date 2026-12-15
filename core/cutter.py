@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable
 
 from config.settings import Settings, settings
+from core.encoder import video_args
 from core.probe import probe
 from core.segments import Segment
 from utils.run import parse_out_time, run_ffmpeg
@@ -68,8 +69,7 @@ def cut_segments(
     if has_audio:
         args += ["-map", "[a]", "-c:a", "aac", "-b:a", cfg.audio_bitrate]
     args += [
-        "-c:v", "libx264", "-preset", cfg.preset, "-crf", str(cfg.crf),
-        "-pix_fmt", "yuv420p",
+        *video_args(cfg),
         "-movflags", "+faststart",
         str(out),
     ]

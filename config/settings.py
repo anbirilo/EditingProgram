@@ -18,10 +18,11 @@ class Settings:
     out_height: int = 1920
     out_fps: float = 30.0
 
-    # --- Кодирование (libx264) ---
+    # --- Кодирование (libx264 или аппаратный NVENC/QSV, см. core/encoder.py) ---
     crf: int = 18            # качество: меньше = лучше картинка
-    preset: str = "medium"   # скорость/степень сжатия
+    preset: str = "medium"   # скорость/степень сжатия (только libx264)
     audio_bitrate: str = "192k"
+    encoder: str = "auto"    # auto / libx264 / h264_nvenc / h264_qsv
 
     # --- Пути к ffmpeg (None => автопоиск в PATH и типовых местах) ---
     ffmpeg_path: str | None = None

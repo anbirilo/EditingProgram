@@ -17,6 +17,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from config.settings import Settings, settings
+from core.encoder import video_args
 from core.probe import probe
 from utils.run import parse_out_time, run_ffmpeg
 
@@ -158,10 +159,7 @@ def compose_frame(
         "-filter_complex", graph,
         "-map", "[v]",
         "-map", "0:a?",               # звук только у основного; нижнее — беззвучное
-        "-c:v", "libx264",
-        "-preset", cfg.preset,
-        "-crf", str(cfg.crf),
-        "-pix_fmt", "yuv420p",
+        *video_args(cfg),
         "-c:a", "aac", "-b:a", cfg.audio_bitrate,
         "-shortest",
         "-t", f"{duration:.3f}",

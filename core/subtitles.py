@@ -16,6 +16,7 @@ import logging
 from pathlib import Path
 
 from config.settings import Settings, settings
+from core.encoder import video_args
 from core.asr import Word
 from core.timeline import group_words
 from utils.run import parse_out_time, run_ffmpeg
@@ -146,8 +147,7 @@ def burn_subtitles(
         "-progress", "pipe:1", "-nostats",
         "-i", str(video_in),
         "-vf", f"ass={ass_path.name}",
-        "-c:v", "libx264", "-preset", cfg.preset, "-crf", str(cfg.crf),
-        "-pix_fmt", "yuv420p",
+        *video_args(cfg),
         "-c:a", "copy",
         "-movflags", "+faststart",
         str(out),
