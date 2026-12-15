@@ -31,6 +31,27 @@ class Settings:
     output_dir: str = "output"
     logs_dir: str = "logs"
 
+    # --- Этап 2: распознавание речи ---
+    whisper_model: str = "tiny"          # tiny / base / small / medium...
+    whisper_language: str | None = None  # None = автоопределение; "ru", "en"...
+    whisper_compute: str = "int8"        # int8 на CPU быстрее и точности tiny не портит
+
+    # --- Этап 2: детекция тишины (ffmpeg silencedetect) ---
+    silence_threshold_db: float = -35.0  # всё тише этого уровня — тишина
+    silence_min_duration: float = 0.6    # паузы короче этого не считаем тишиной
+
+    # --- Этап 2: детекция движения (OpenCV, разница кадров) ---
+    motion_sample_fps: float = 5.0   # частота выборки кадров при анализе
+    motion_threshold: float = 2.0    # min средняя разность кадров (0-255); ниже порога — «мёртвый» кадр
+    motion_merge_gap: float = 0.5    # промежутки короче этого между активными участками схлопываем
+
+    # --- Этап 2: сборка сегментов ---
+    speech_padding: float = 0.15     # отступ до/после речи, чтобы не съедать начало слова
+    motion_padding: float = 0.30     # отступ вокруг активной картинки
+    merge_gap: float = 0.40          # сегменты с зазором меньше этого склеиваются
+    min_segment_len: float = 0.80    # короче — выбрасываем
+    target_duration: float = 60.0    # желаемая длительность итогового ролика, с
+
     def half_height(self) -> int:
         """Высота верхней и нижней половины кадра."""
         return self.out_height // 2
