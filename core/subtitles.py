@@ -18,6 +18,7 @@ from pathlib import Path
 from config.settings import Settings, settings
 from core.asr import Word
 from core.timeline import group_words
+from utils.run import parse_out_time, run_ffmpeg
 
 log = logging.getLogger(__name__)
 
@@ -123,6 +124,8 @@ def burn_subtitles(
     ass_path: str | Path,
     video_out: str | Path,
     cfg: Settings = settings,
+    progress=None,
+    cancel_event=None,
 ) -> Path:
     """Вшить субтитры в видео (фильтр ass/libass, звук копируется)."""
     from core.ffmpeg_check import ensure_ffmpeg
@@ -140,6 +143,7 @@ def burn_subtitles(
     # бы экранировать Windows-путь для libass (C\:/...), это хрупко.
     args = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-progress", "pipe:1", "-nostats",
         "-i", str(video_in),
         "-vf", f"ass={ass_path.name}",
         "-c:v", "libx264", "-preset", cfg.preset, "-crf", str(cfg.crf),
@@ -148,7 +152,18 @@ def burn_subtitles(
         "-movflags", "+faststart",
         str(out),
     ]
-    code, tail = run_ffmpeg(args, cwd=ass_path.parent)
+    from core.probe import media_duration
+
+    expected = media_duration(video_in)
+
+    def on_line(line: str) -> None:
+        if progress:
+            t = parse_out_time(line)
+            if t is not None:
+                progress(min(1.0, t / expected) if expected else 1.0)
+
+    code, tail = run_ffmpeg(args, on_line=on_line, cancel_event=cancel_event,
+                            cwd=ass_path.parent)
     if code != 0:
         raise RuntimeError("ffmpeg (вшивание субтитров) упал:\n" + "\n".join(tail[-30:]))
     return out

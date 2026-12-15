@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 
 from config.settings import Settings, settings
+from utils.run import parse_out_time, run_ffmpeg
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +31,8 @@ def mix_audio(
     out_path: str | Path,
     cfg: Settings = settings,
     duration: float | None = None,
+    progress=None,
+    cancel_event=None,
 ) -> Path:
     """Речь из speech_video + музыка с fade и ducking -> .m4a.
 
@@ -76,6 +79,7 @@ def mix_audio(
 
     args = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-progress", "pipe:1", "-nostats",
         "-i", str(speech_video),
         "-stream_loop", "-1", "-i", str(music_path),   # музыка - бесконечный цикл
         "-filter_complex", graph,
@@ -84,7 +88,14 @@ def mix_audio(
         "-c:a", "aac", "-b:a", cfg.audio_bitrate,
         str(out),
     ]
-    code, tail = run_ffmpeg(args)
+
+    def on_line(line: str) -> None:
+        if progress:
+            t = parse_out_time(line)
+            if t is not None:
+                progress(min(1.0, t / duration) if duration else 1.0)
+
+    code, tail = run_ffmpeg(args, on_line=on_line, cancel_event=cancel_event)
     if code != 0:
         raise RuntimeError("ffmpeg (mix_audio) упал:\n" + "\n".join(tail[-30:]))
     log.info("Микс готов: %s (%.2f с)", out, duration)

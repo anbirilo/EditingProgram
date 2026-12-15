@@ -8,11 +8,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Callable
 
 from config.settings import Settings, settings
 from core.probe import probe
 from core.segments import Segment
-from utils.run import run_ffmpeg
+from utils.run import parse_out_time, run_ffmpeg
+
+# Колбэк прогресса: доля 0..1 внутри этого шага.
+ProgressCB = Callable[[float], None]
 
 
 def cut_segments(
@@ -20,6 +24,8 @@ def cut_segments(
     segments: list[Segment],
     out_path: str | Path,
     cfg: Settings = settings,
+    progress: ProgressCB | None = None,
+    cancel_event=None,
 ) -> Path:
     """Вырезать включённые сегменты и склеить. Звук тоже режется и склеивается.
 
@@ -54,6 +60,7 @@ def cut_segments(
 
     args = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-progress", "pipe:1", "-nostats",
         "-i", str(video),
         "-filter_complex", graph,
         "-map", "[v]",
@@ -66,7 +73,16 @@ def cut_segments(
         "-movflags", "+faststart",
         str(out),
     ]
-    code, tail = run_ffmpeg(args)
+
+    expected = sum(s.end - s.start for s in enabled)
+
+    def on_line(line: str) -> None:
+        if progress:
+            t = parse_out_time(line)
+            if t is not None:
+                progress(min(1.0, t / expected) if expected else 1.0)
+
+    code, tail = run_ffmpeg(args, on_line=on_line, cancel_event=cancel_event)
     if code != 0:
         raise RuntimeError("ffmpeg (вырезка сегментов) упал:\n" + "\n".join(tail[-30:]))
     return out

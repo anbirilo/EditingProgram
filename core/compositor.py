@@ -18,7 +18,7 @@ from pathlib import Path
 
 from config.settings import Settings, settings
 from core.probe import probe
-from utils.run import run_ffmpeg
+from utils.run import parse_out_time, run_ffmpeg
 
 
 def build_filter_graph(cfg: Settings) -> str:
@@ -94,6 +94,8 @@ def compose_frame(
     out_path: str,
     cfg: Settings = settings,
     duration: float | None = None,
+    progress=None,
+    cancel_event=None,
 ) -> Path:
     """Финальный кадр 1080x1920 (Этап 4):
 
@@ -150,6 +152,7 @@ def compose_frame(
 
     args = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-progress", "pipe:1", "-nostats",
         "-i", str(main_video),
         "-stream_loop", "-1", "-i", str(bottom_video),
         "-filter_complex", graph,
@@ -165,7 +168,14 @@ def compose_frame(
         "-movflags", "+faststart",
         str(out),
     ]
-    code, tail = run_ffmpeg(args)
+
+    def on_line(line: str) -> None:
+        if progress:
+            t = parse_out_time(line)
+            if t is not None:
+                progress(min(1.0, t / duration) if duration else 1.0)
+
+    code, tail = run_ffmpeg(args, on_line=on_line, cancel_event=cancel_event)
     if code != 0:
         raise RuntimeError("ffmpeg (compose_frame) упал:\n" + "\n".join(tail[-30:]))
     return out

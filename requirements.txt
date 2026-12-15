@@ -9,4 +9,4 @@ huggingface-hub>=1.0,<2.0
 opencv-python>=5.1
 
 # --- Этап 5: GUI ---
-# PySide6>=6.8
+PySide6>=6.12
