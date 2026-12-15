@@ -35,12 +35,16 @@ def run_tool(
 def run_ffmpeg(
     args: Iterable[str],
     on_line: Callable[[str], None] | None = None,
+    cwd: str | Path | None = None,
 ) -> tuple[int, list[str]]:
     """Потоковый запуск ffmpeg.
 
     Читает stderr по строкам (ffmpeg пишет туда и логи, и прогресс со
     статусами, разделёнными \\r). Каждая строка отдаётся в on_line —
     на этапе 5 туда привяжется прогресс-бар.
+
+    cwd нужен, например, чтобы путь к ass-файлу в фильтре был относительным
+    (без мучительного экранирования Windows-путей).
 
     Возвращает (код возврата, список строк вывода).
     """
@@ -52,6 +56,7 @@ def run_ffmpeg(
         text=True,
         encoding="utf-8",
         errors="replace",
+        cwd=str(cwd) if cwd else None,
     )
     assert proc.stderr is not None
 

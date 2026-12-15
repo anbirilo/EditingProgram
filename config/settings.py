@@ -52,6 +52,19 @@ class Settings:
     min_segment_len: float = 0.80    # короче — выбрасываем
     target_duration: float = 60.0    # желаемая длительность итогового ролика, с
 
+    # --- Этап 3: динамические субтитры (ASS) ---
+    subtitle_words: int = 3            # слов на экране (2-4)
+    subtitle_group_gap: float = 0.60   # пауза между словами больше этого — новая группа
+    subtitle_font: str = "Arial"
+    subtitle_font_size: int = 64       # в пикселях выходного кадра 1080x1920
+    subtitle_bold: bool = True
+    subtitle_text_color: str = "#FFFFFF"       # обычное слово
+    subtitle_highlight_color: str = "#FFD400"  # текущее слово
+    subtitle_outline_color: str = "#000000"
+    subtitle_outline_width: float = 4.0
+    subtitle_alignment: int = 2      # ASS-нотация (numpad): 2 = низ по центру
+    subtitle_margin_v: int = 980     # отступ от низа кадра: 980 => текст над стыком половин
+
     def half_height(self) -> int:
         """Высота верхней и нижней половины кадра."""
         return self.out_height // 2
