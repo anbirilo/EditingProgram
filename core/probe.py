@@ -83,3 +83,21 @@ def probe(path: str | Path) -> VideoInfo:
         acodec=ainfo.get("codec_name") if ainfo else None,
         sample_rate=int(ainfo["sample_rate"]) if ainfo and ainfo.get("sample_rate") else None,
     )
+
+
+def media_duration(path: str | Path) -> float:
+    """Длительность любого медиафайла (видео ИЛИ аудио) через ffprobe."""
+    from core.ffmpeg_check import ensure_ffmpeg
+    from utils.run import run_tool
+
+    cp = run_tool([
+        ensure_ffmpeg()["ffprobe"],
+        "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        str(path),
+    ])
+    try:
+        return float(cp.stdout.strip())
+    except (ValueError, AttributeError) as e:
+        raise RuntimeError(f"Не удалось узнать длительность {path}: {cp.stderr.strip()}") from e

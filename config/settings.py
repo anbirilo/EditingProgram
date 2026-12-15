@@ -65,6 +65,19 @@ class Settings:
     subtitle_alignment: int = 2      # ASS-нотация (numpad): 2 = низ по центру
     subtitle_margin_v: int = 980     # отступ от низа кадра: 980 => текст над стыком половин
 
+    # --- Этап 4: размытый фон ---
+    blur_sigma: float = 10.0     # сила размытия (gblur на уменьшенной копии фона)
+    blur_downscale: int = 10     # во сколько раз уменьшаем копию перед блюром (скорость)
+
+    # --- Этап 4: фоновая музыка и ducking ---
+    music_volume: float = 0.30           # громкость музыки 0..1 (относительно речи)
+    music_fade_in: float = 1.0           # плавный старт, с
+    music_fade_out: float = 1.5          # плавный финиш, с
+    ducking_threshold_db: float = -26.0  # уровень речи (dBFS), при котором зажимается музыка
+    ducking_ratio: float = 8.0           # сила зажатия (во сколько раз)
+    ducking_attack_ms: float = 5.0       # скорость понижения
+    ducking_release_ms: float = 350.0    # скорость возврата после речи
+
     def half_height(self) -> int:
         """Высота верхней и нижней половины кадра."""
         return self.out_height // 2
