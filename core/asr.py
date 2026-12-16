@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,15 +29,38 @@ class Word:
         return f"[{self.start:7.2f}-{self.end:7.2f}] {self.text}"
 
 
+def _bundled_model_dir(name: str) -> Path | None:
+    """Локальная копия модели в комплекте: models/<имя> рядом с программой.
+
+    Есть в переносимой сборке (PyInstaller кладёт её в _MEIPASS) и в корне
+    проекта при запуске из исходников. Если папка с model.bin найдена —
+    интернет для анализа не нужен.
+    """
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidates.append(Path(meipass) / "models" / name)
+        candidates.append(Path(sys.executable).parent / "models" / name)
+    candidates.append(Path(__file__).resolve().parents[1] / "models" / name)
+    for c in candidates:
+        if (c / "model.bin").is_file():
+            return c
+    return None
+
+
 def _get_model(cfg: Settings):
-    """Загрузить (или взять из кеша) whisper-модель."""
+    """Загрузить (или взять из кеша) whisper-модель: из комплекта или с HF."""
     key = f"{cfg.whisper_model}:{cfg.whisper_compute}"
     if key not in _model_cache:
         from faster_whisper import WhisperModel
 
-        log.info("Загрузка whisper-модели %s (%s)...", cfg.whisper_model, cfg.whisper_compute)
+        bundled = _bundled_model_dir(cfg.whisper_model)
+        model_ref = bundled or cfg.whisper_model
+        log.info("Загрузка whisper-модели %s (%s, %s)...", model_ref, cfg.whisper_compute,
+                 "из комплекта" if bundled else "с HuggingFace")
         _model_cache[key] = WhisperModel(
-            cfg.whisper_model,
+            str(model_ref),
             device="cpu",
             compute_type=cfg.whisper_compute,
         )

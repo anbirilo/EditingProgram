@@ -32,11 +32,13 @@ def setup_logging(logs_dir: str | Path = "logs", level: int = logging.INFO) -> P
     return log_file
 
 
-def install_excepthooks() -> None:
-    """Необработанные исключения — в лог (и в QMessageBox, если GUI жив)."""
+def install_excepthooks(show_gui: bool = True) -> None:
+    """Необработанные исключения — в лог (и в QMessageBox, если show_gui)."""
     def _report(where: str, tp, val, tb) -> None:
         logging.getLogger("uncaught").critical(
             "Необработанное исключение (%s)", where, exc_info=(tp, val, tb))
+        if not show_gui:
+            return
         try:
             from PySide6.QtWidgets import QApplication, QMessageBox
 

@@ -189,7 +189,27 @@ pip install -r requirements-dev.txt
 ```
 
 Результат: `dist\VerticalCut\VerticalCut.exe` (папка onedir — запуск быстрый).
-Проверка без открытия интерфейса: `VerticalCut.exe --smoke` (код 0 = OK).
+Проверка без открытия интерфейса: `VerticalCut.exe --smoke` (код 0 = OK),
+отчёт — в `%TEMP%\verticalcut_smoke.txt`.
+
+### Переносимая сборка (скинуть другу через файлообменник)
+
+Спека автоматически кладёт внутрь сборки ffmpeg/ffprobe (с машины сборки)
+и whisper-модель `models/tiny`, если она скачана в корень проекта
+(копия из кеша HuggingFace: `%USERPROFILE%\.cache\huggingface\hub\models--Systran--faster-whisper-tiny\snapshots\*`).
+
+```
+# один раз: выполнить любой анализ — модель tiny скачается в кеш
+.venv\Scripts\python.exe tests\test_stage2.py
+# собрать exe: ffmpeg/ffprobe и модель лягут внутрь автоматически
+.venv\Scripts\pyinstaller.exe verticalcut.spec --noconfirm
+Compress-Archive -Path .\dist\VerticalCut -DestinationPath .\VerticalCut_portable.zip -Force
+```
+
+Другу: распаковать архив в любую папку → `VerticalCut.exe`. Ни Python,
+ни FFmpeg, ни интернет не нужны — всё внутри (проверка: `--smoke`).
+Если whisper-модель на машине сборки не скачана, она докачается у друга
+при первом анализе (нужен интернет один раз).
 
 ### Инструкция по установке (для нового пользователя)
 

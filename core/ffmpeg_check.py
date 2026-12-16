@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
 from config.settings import settings
@@ -16,6 +17,19 @@ from config.settings import settings
 IS_WINDOWS = os.name == "nt"
 FFMPEG_NAME = "ffmpeg.exe" if IS_WINDOWS else "ffmpeg"
 FFPROBE_NAME = "ffprobe.exe" if IS_WINDOWS else "ffprobe"
+
+# Каталоги самой программы (переносимая сборка): рядом с exe и в _internal
+# PyInstaller. Идут ПЕРЕД PATH — если ffmpeg лежит в комплекте, он и работает.
+def _app_dirs() -> list[Path]:
+    dirs: list[Path] = []
+    if getattr(sys, "frozen", False):
+        dirs.append(Path(sys.executable).parent)
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            dirs.append(Path(meipass))
+    dirs.append(Path(__file__).resolve().parents[1])  # корень проекта из исходников
+    return [d for d in dirs if str(d)]
+
 
 # Типовые места установки на Windows (в т.ч. «псевдонимы» winget).
 _EXTRA_DIRS = [
@@ -29,9 +43,13 @@ _resolved: dict[str, str] = {}
 
 
 def find_binary(name: str, configured: str | None = None) -> str | None:
-    """Найти бинарник: явный путь из конфига -> PATH -> типовые каталоги."""
+    """Найти бинарник: конфиг -> папка программы -> PATH -> типовые каталоги."""
     if configured and Path(configured).is_file():
         return str(Path(configured))
+    for d in _app_dirs():
+        cand = d / name
+        if cand.is_file():
+            return str(cand)
     found = shutil.which(name)
     if found:
         return found

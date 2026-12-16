@@ -11,6 +11,9 @@ logs/
 tests/tmp/
 build/
 dist/
+# whisper-модель для переносимой сборки — тяжёлая, в git не хранится
+models/
+*.zip
 
 # IDE / ОС
 .idea/
