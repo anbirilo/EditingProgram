@@ -83,6 +83,12 @@ class Settings:
     ducking_attack_ms: float = 5.0       # скорость понижения
     ducking_release_ms: float = 350.0    # скорость возврата после речи
 
+    # --- Серия клипов из одного длинного исходника ---
+    series_clip_duration: float = 60.0   # целевая длительность клипа, с
+    series_tolerance: float = 8.0        # допустимое отклонение ±с
+    series_min_last: float = 15.0        # минимальная длина последнего клипа, с
+    series_merge_last: bool = True       # короткий хвост: присоединить (True) / отбросить (False)
+
     def half_height(self) -> int:
         """Высота верхней и нижней половины кадра."""
         return self.out_height // 2

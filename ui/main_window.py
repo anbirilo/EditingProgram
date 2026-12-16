@@ -74,12 +74,15 @@ class MainWindow(QMainWindow):
         self.btn_analyze = QPushButton("Анализировать")
         self.btn_export = QPushButton("Экспорт…")
         self.btn_batch = QPushButton("Пакетная обработка…")
+        self.btn_series = QPushButton("Серия клипов…")
         self.btn_analyze.clicked.connect(self._on_analyze)
         self.btn_export.clicked.connect(self._on_export)
         self.btn_batch.clicked.connect(self._on_batch)
+        self.btn_series.clicked.connect(self._on_series)
         al.addWidget(self.btn_analyze)
         al.addWidget(self.btn_export)
         al.addWidget(self.btn_batch)
+        al.addWidget(self.btn_series)
         left_lay.addWidget(g_act)
 
         self._settings_panel = SettingsPanel(self.cfg)
@@ -156,10 +159,12 @@ class MainWindow(QMainWindow):
         self.btn_analyze.setEnabled(has_main and busy)
         self.btn_export.setEnabled(has_main and self._plan is not None and busy)
         self.btn_batch.setEnabled(busy)
+        self.btn_series.setEnabled(has_main and busy)
 
     def _set_busy(self, busy: bool) -> None:
-        for w in (self.btn_analyze, self.btn_export, self.btn_batch, self.timeline,
-                  self._settings_panel, self.ed_main, self.ed_bottom, self.ed_music):
+        for w in (self.btn_analyze, self.btn_export, self.btn_batch, self.btn_series,
+                  self.timeline, self._settings_panel,
+                  self.ed_main, self.ed_bottom, self.ed_music):
             w.setEnabled(not busy)
         self._bar.setVisible(busy)
 
@@ -251,6 +256,20 @@ class MainWindow(QMainWindow):
         self.cfg = self._settings_panel.apply_to(self.cfg)
         dlg = BatchDialog(replace(self.cfg), self.ed_bottom.text(),
                           self.ed_music.text() or None, self)
+        dlg.exec()
+
+    # ---------------- серия клипов ----------------
+
+    def _on_series(self) -> None:
+        from ui.series_dialog import SeriesDialog
+
+        main = self.ed_main.text()
+        if not Path(main).is_file():
+            QMessageBox.warning(self, "Нет файла", "Укажите существующее основное видео.")
+            return
+        self.cfg = self._settings_panel.apply_to(self.cfg)
+        dlg = SeriesDialog(replace(self.cfg), main, self.ed_bottom.text(),
+                           self.ed_music.text() or None, self)
         dlg.exec()
 
     # ---------------- прогресс/ошибки/пресеты ----------------
