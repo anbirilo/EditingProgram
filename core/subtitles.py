@@ -78,6 +78,12 @@ def build_ass(words: list[Word], out_path: str | Path, cfg: Settings = settings)
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    # Позиция привязана к линии стыка видео: MarginV считается от низа кадра
+    # как (высота нижней части + отступ над стыком). При top_ratio=0.5 и
+    # margin 20 это даёт прежние 980 — текст на том же месте.
+    fold = cfg.out_height - cfg.top_split_height()
+    margin_v = min(cfg.out_height - fold + cfg.subtitle_margin_v, cfg.out_height - 10)
+
     lines = [_STYLE_HEADER.format(
         w=cfg.out_width, h=cfg.out_height,
         font=cfg.subtitle_font, size=cfg.subtitle_font_size,
@@ -87,7 +93,7 @@ def build_ass(words: list[Word], out_path: str | Path, cfg: Settings = settings)
         bold=-1 if cfg.subtitle_bold else 0,
         outline_w=cfg.subtitle_outline_width,
         alignment=cfg.subtitle_alignment,
-        margin_v=cfg.subtitle_margin_v,
+        margin_v=margin_v,
     )]
 
     base_tag = _inline_color(cfg.subtitle_text_color)

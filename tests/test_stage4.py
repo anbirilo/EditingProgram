@@ -87,7 +87,7 @@ def main() -> int:
         from tests.make_test_clips import make_bottom_clip
         make_bottom_clip(bottom)
 
-    # 1. compose_frame: blur-фон + верх + низ.
+    # 1. compose_frame: две половины кропом + верх + низ.
     frame = compose_frame(str(cut), str(bottom), str(ROOT / "output" / "stage4_frame.mp4"))
     f_info = probe(frame)
     check("Кадр 1080x1920",
@@ -101,12 +101,32 @@ def main() -> int:
     cap.set(cv2.CAP_PROP_POS_MSEC, 2000)
     ok, fr = cap.read()
     cap.release()
-    corner_is_blur = False
+    corner_filled = False
     if ok:
         corner = fr[0:80, 0:80].mean()
-        corner_is_blur = corner > 60  # у этапа 1 тут был чёрный pad (0-16)
-        check("Фон под видео размытый, а не чёрный пад", corner_is_blur,
+        corner_filled = corner > 60  # у этапа 1 тут был чёрный pad (0-16)
+        check("Половины заполнены картинкой, а не чёрным падом", corner_filled,
               f"яркость угла {corner:.0f}")
+
+        # Разделитель по умолчанию выключен: строка у стыка НЕ белая.
+        fold = settings.top_split_height()
+        row_default = fr[fold - 2:fold + 2, :].mean()
+        check("Разделитель выключен по умолчанию", row_default < 200,
+              f"яркость у стыка {row_default:.0f}")
+
+    # Разделитель включён: строка у стыка должна стать белой.
+    divider_cfg = replace(settings, divider_enabled=True,
+                          divider_height=6, divider_color="#FFFFFF")
+    frame_div = compose_frame(str(cut), str(bottom),
+                              str(ROOT / "output" / "stage4_frame_divider.mp4"),
+                              divider_cfg)
+    cap = cv2.VideoCapture(str(frame_div))
+    cap.set(cv2.CAP_PROP_POS_MSEC, 2000)
+    ok, frd = cap.read()
+    cap.release()
+    row_div = frd[fold - 2:fold + 2, :].mean() if ok else 0.0
+    check("Разделитель рисуется белой линией на стыке", row_div > 220,
+          f"яркость у стыка {row_div:.0f}")
 
     # Аудиопоток должен быть один — звук нижнего видео не просочился.
     from core.ffmpeg_check import ensure_ffmpeg
@@ -165,7 +185,7 @@ def main() -> int:
     check("Итог собран (видео+микс, без перекодирования)",
           f_final.has_audio and abs(f_final.duration - cut_dur) < 0.6, str(f_final))
 
-    # Превью из итогового файла в момент первого слова (видны и blur-фон, и субтитры).
+    # Превью из итогового файла в момент первого слова (видны субтитры).
     if mapped:
         cap = cv2.VideoCapture(str(final))
         cap.set(cv2.CAP_PROP_POS_MSEC, (mapped[0].start + 0.3) * 1000)

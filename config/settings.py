@@ -64,11 +64,15 @@ class Settings:
     subtitle_outline_color: str = "#000000"
     subtitle_outline_width: float = 4.0
     subtitle_alignment: int = 2      # ASS-нотация (numpad): 2 = низ по центру
-    subtitle_margin_v: int = 980     # отступ от низа кадра: 980 => текст над стыком половин
+    subtitle_margin_v: int = 20      # отступ текста НАД линией стыка видео, px
 
-    # --- Этап 4: размытый фон ---
-    blur_sigma: float = 10.0     # сила размытия (gblur на уменьшенной копии фона)
-    blur_downscale: int = 10     # во сколько раз уменьшаем копию перед блюром (скорость)
+    # --- Раскладка кадра (без blur-фона) ---
+    top_ratio: float = 0.5           # доля высоты кадра под верхнее видео (0.2-0.8)
+
+    # --- Разделитель между видео ---
+    divider_enabled: bool = False    # линия рисуется поверх стыка, видео не сдвигает
+    divider_height: int = 6          # толщина линии, px
+    divider_color: str = "#FFFFFF"   # цвет линии (#RRGGBB)
 
     # --- Этап 4: фоновая музыка и ducking ---
     music_volume: float = 0.30           # громкость музыки 0..1 (относительно речи)
@@ -82,6 +86,15 @@ class Settings:
     def half_height(self) -> int:
         """Высота верхней и нижней половины кадра."""
         return self.out_height // 2
+
+    def top_split_height(self) -> int:
+        """Высота верхней части кадра по top_ratio (чётная, чтобы crop не ломался)."""
+        h = round(self.out_height * self.top_ratio)
+        return max(2, min(self.out_height - 2, h // 2 * 2))
+
+    def bottom_split_height(self) -> int:
+        """Высота нижней части кадра (дополняет верх до out_height)."""
+        return self.out_height - self.top_split_height()
 
 
 def save_settings(cfg: Settings, path: str | Path) -> None:

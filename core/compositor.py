@@ -1,15 +1,8 @@
-"""Сборка вертикального кадра 1080x1920 из двух видео (Этап 1).
+"""Сборка вертикального кадра 1080x1920 из двух видео.
 
-Схема кадра:
-  +-----------------------+
-  |    основное видео     | 1080x960 — вписано, поля добиты чёрным (pad)
-  +-----------------------+
-  |   фоновое видео       | 1080x960 — кроп «по заполнению» (лишнее обрежется)
-  +-----------------------+
-
-Размытый фон-подложка под основным видео и субтитры добавляются
-на этапах 3-4 — тогда верхняя половина станет полупрозрачным слоем
-над blur-фоном, а не падом с чёрным.
+build_vertical — простейшая сборка времён Этапа 1 (пад + кроп),
+осталась для консольных тестов. Рабочая раскладка приложения —
+compose_frame ниже (кроп обеих половин + опциональный разделитель).
 """
 
 from __future__ import annotations
@@ -98,20 +91,18 @@ def compose_frame(
     progress=None,
     cancel_event=None,
 ) -> Path:
-    """Финальный кадр 1080x1920 (Этап 4):
+    """Финальный кадр 1080x1920:
 
       +-----------------------+
-      |  основное видео       | <- вписано в верхнюю половину,
-      |  (вписано, 1080x960)  |    фон под ним — размытая копия основного
+      |  основное видео       | <- crop «по заполнению» (без чёрных полос),
+      |      1080 x top_h     |    верхняя часть кадра (top_ratio)
       +-----------------------+
-      |  нижнее видео         | <- кроп «по заполнению», зациклено,
-      |  (кроп, 1080x960)     |    без звука
+      |  нижнее видео         | <- crop «по заполнению», зациклено,
+      |      1080 x bottom_h  |    без звука, стык ровно в top_h (без зазора)
       +-----------------------+
 
-    Размытый фон: копия основного видео уменьшается в blur_downscale раз,
-    блюрится (gblur, sigma=blur_sigma) и растягивается на весь кадр.
-    Так фон в разы быстрее, чем блюр полного разрешения, а визуально
-    одинаково «залипательный».
+    Опциональный разделитель (cfg.divider_*) рисуется drawbox'ом ПОВЕРХ
+    стыка — видео не сдвигаются, общая высота остаётся 1920.
 
     Звук основного проходит насквозь (-map 0:a?); музыка миксуется
     отдельно (core/audio.py) и подменяется на этапе сборки без перекодирования.
@@ -124,28 +115,33 @@ def compose_frame(
         duration = main_info.duration
 
     w, fps = cfg.out_width, cfg.out_fps
-    half = cfg.half_height()
-    # Маленький размер для быстрого блюра (чётные значения).
-    sw = max(2, w // cfg.blur_downscale // 2 * 2)
-    sh = max(2, cfg.out_height // cfg.blur_downscale // 2 * 2)
+    th = cfg.top_split_height()
+    bh = cfg.bottom_split_height()
 
+    # Обе половины: масштаб с запасом (cover) + центрированный кроп —
+    # кадр заполнен целиком, без полос. vstack складывает их без зазора
+    # (ширины равны, высоты могут отличаться при top_ratio != 0.5).
     graph = (
-        # Основное — в две копии: на фон и наверх.
-        f"[0:v]fps={fps},split=2[m1][m2];"
-        # Фон: уменьшить с запасом -> блюр -> растянуть на весь кадр.
-        f"[m1]scale={sw}:{sh}:force_original_aspect_ratio=increase,"
-        f"crop={sw}:{sh},gblur=sigma={cfg.blur_sigma},scale={w}:{cfg.out_height}[bg];"
-        # Основное: вписать в верхнюю половину.
-        f"[m2]scale={w}:{half}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
-        f"setsar=1[main];"
-        # Наложить основное по центру верхней половины поверх фона.
-        f"[bg][main]overlay=(W-w)/2:({half}-h)/2[top];"
-        # Нижнее: кроп «по заполнению», положить ровно в нижнюю половину.
+        f"[0:v]fps={fps},"
+        f"scale={w}:{th}:force_original_aspect_ratio=increase:force_divisible_by=2,"
+        f"setsar=1,crop={w}:{th}[top];"
         f"[1:v]fps={fps},"
-        f"scale={w}:{half}:force_original_aspect_ratio=increase:force_divisible_by=2,"
-        f"setsar=1,crop={w}:{half}[bot];"
-        f"[top][bot]overlay=0:{half}[v]"
+        f"scale={w}:{bh}:force_original_aspect_ratio=increase:force_divisible_by=2,"
+        f"setsar=1,crop={w}:{bh}[bot];"
+        f"[top][bot]vstack=inputs=2"
     )
+
+    # Разделитель поверх стыка: центр линии на границе половин.
+    line_h = max(0, int(cfg.divider_height)) if cfg.divider_enabled else 0
+    if line_h > 0:
+        line_y = max(0, th - line_h // 2)
+        color = cfg.divider_color.lstrip("#")
+        graph += (
+            f",drawbox=x=0:y={line_y}:w={w}:h={line_h}"
+            f":color=0x{color}:t=fill[v]"
+        )
+    else:
+        graph += "[v]"
 
     ffmpeg = ensure_ffmpeg()["ffmpeg"]
     out = Path(out_path)

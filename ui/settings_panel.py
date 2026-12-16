@@ -10,6 +10,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QColorDialog,
@@ -104,18 +105,23 @@ class SettingsPanel(QWidget):
         f2.addRow("Цвет текста", self.subtitle_text_color)
         f2.addRow("Цвет слова", self.subtitle_highlight_color)
         self.subtitle_outline_width = self._dspin(0, 12.0, cfg.subtitle_outline_width, 0.5, f2, "Обводка")
-        self.subtitle_margin_v = self._spin(0, cfg.out_height, cfg.subtitle_margin_v, f2, "Отступ снизу, px")
+        self.subtitle_margin_v = self._spin(0, cfg.out_height, cfg.subtitle_margin_v, f2, "Отступ над стыком, px")
         root.addWidget(g2)
 
-        # --- Музыка и фон ---
-        g3 = QGroupBox("Музыка и фон")
+        # --- Музыка и разделитель ---
+        g3 = QGroupBox("Музыка и разделитель")
         f3 = QFormLayout(g3)
         self.music_volume = self._slider(0, 100, int(cfg.music_volume * 100), f3, "Громкость музыки, %")
         self.music_fade_in = self._dspin(0, 10.0, cfg.music_fade_in, 0.1, f3, "Fade in, с")
         self.music_fade_out = self._dspin(0, 10.0, cfg.music_fade_out, 0.1, f3, "Fade out, с")
         self.ducking_threshold_db = self._dspin(-50, -5, cfg.ducking_threshold_db, 1, f3, "Ducking: порог, dBFS")
         self.ducking_ratio = self._dspin(1, 20.0, cfg.ducking_ratio, 0.5, f3, "Ducking: сила (ratio)")
-        self.blur_sigma = self._slider(0, 40, int(cfg.blur_sigma), f3, "Сила размытия фона")
+        self.divider_enabled = QCheckBox("Разделитель")
+        self.divider_enabled.setChecked(cfg.divider_enabled)
+        f3.addRow("", self.divider_enabled)
+        self.divider_height = self._spin(0, 100, cfg.divider_height, f3, "Толщина разделителя, px")
+        self.divider_color = ColorButton(cfg.divider_color)
+        f3.addRow("Цвет разделителя", self.divider_color)
         root.addWidget(g3)
 
         # --- Пресеты ---
@@ -187,7 +193,9 @@ class SettingsPanel(QWidget):
         cfg.music_fade_out = float(self.music_fade_out.value())
         cfg.ducking_threshold_db = float(self.ducking_threshold_db.value())
         cfg.ducking_ratio = float(self.ducking_ratio.value())
-        cfg.blur_sigma = float(self.blur_sigma.value())
+        cfg.divider_enabled = self.divider_enabled.isChecked()
+        cfg.divider_height = int(self.divider_height.value())
+        cfg.divider_color = self.divider_color.color()
         return cfg
 
     def load_from(self, cfg: Settings) -> None:
@@ -213,4 +221,6 @@ class SettingsPanel(QWidget):
         self.music_fade_out.setValue(cfg.music_fade_out)
         self.ducking_threshold_db.setValue(cfg.ducking_threshold_db)
         self.ducking_ratio.setValue(cfg.ducking_ratio)
-        self.blur_sigma.setValue(int(cfg.blur_sigma))
+        self.divider_enabled.setChecked(cfg.divider_enabled)
+        self.divider_height.setValue(cfg.divider_height)
+        self.divider_color.set_color(cfg.divider_color)

@@ -101,11 +101,15 @@ def main() -> int:
 
     # 5. Панель настроек: виджеты -> Settings -> виджеты.
     win._settings_panel.music_volume.setValue(55)
-    win._settings_panel.blur_sigma.setValue(25)
+    win._settings_panel.divider_enabled.setChecked(True)
+    win._settings_panel.divider_height.setValue(8)
+    win._settings_panel.divider_color.set_color("#FF0000")
     win._settings_panel.subtitle_words.setValue(2)
     cfg = win._settings_panel.apply_to(win.cfg)
     check("Настройки применяются из панели",
-          cfg.music_volume == 0.55 and cfg.blur_sigma == 25.0 and cfg.subtitle_words == 2)
+          cfg.music_volume == 0.55 and cfg.divider_enabled
+          and cfg.divider_height == 8 and cfg.divider_color == "#FF0000"
+          and cfg.subtitle_words == 2)
     preset_path = ROOT / "output" / "stage5_preset.json"
     save_settings(cfg, preset_path)
     loaded = load_settings(preset_path)
