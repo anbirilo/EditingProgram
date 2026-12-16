@@ -6,24 +6,29 @@
    (для серии нужны ВСЕ сегменты, а не «лучшие 60 секунд»).
 2. split_series — чистая функция: раскладывает накопленные сегменты по
    клипам, ставя границы в паузах или на концах слов/предложений.
-3. Каждый клип рендерится штатным core.export.export_video (вырезка ->
-   кадр -> субтитры -> музыка), слова пересчитываются им же из общих
-   таймингов whisper.
+3. allocate_series — предвыделение ресурсов плана: какое нижнее видео и
+   кусок, с какого места музыки (пул и позиции помнятся между клипами).
+4. Каждый клип рендерится штатным core.export.export_video (вырезка ->
+   кадр -> субтитры -> музыка); слова пересчитываются им же из общих
+   таймингов whisper ОТНОСИТЕЛЬНО НАЧАЛА КАЖДОГО КЛИПА.
 """
 
 from __future__ import annotations
 
 import logging
+import random
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
 from config.settings import Settings
-from core.analyzer import analyze
+from core.analyzer import AnalysisResult, analyze
 from core.asr import Word
 from core.bottom_pool import BottomPool
 from core.export import export_video
+from core.probe import media_duration
 from core.segments import Segment, SegmentPlan
+from utils.run import Cancelled
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +39,33 @@ ProgressCB = Callable[[float, str], None]
 _BOTTOM_MARGIN = 0.5
 
 _SENTENCE_ENDS = ".!?"
+
+
+@dataclass
+class SeriesClipPlan:
+    """План одного клипа серии (после allocate_series)."""
+
+    index: int                    # номер по порядку исходника, с 1
+    segments: list[Segment]
+    duration: float               # длительность после вырезки (контент клипа)
+    source_start: float           # диапазон в исходнике (для таблицы плана)
+    source_end: float
+    bottom_file: str = ""         # пусто для отключённых клипов
+    bottom_start: float = 0.0
+    bottom_loop: bool = False     # аварийное зацикливание нижнего
+    music_start: float = 0.0
+    music_loop: bool = True       # музыка: False = точный фрагмент без цикла
+    enabled: bool = True
+
+
+@dataclass
+class SeriesItemResult:
+    """Результат рендера одного клипа (ошибка не останавливает серию)."""
+
+    index: int
+    path: Path | None
+    ok: bool
+    message: str
 
 
 @dataclass
@@ -171,6 +203,157 @@ def split_series(
     return [c for c in clips if c]
 
 
+def allocate_series(
+    analysis: AnalysisResult,
+    cfg: Settings,
+    bottom_files: list[str],
+    music_path: str | None,
+    enabled: list[bool] | None = None,
+    seed: int | None = None,
+) -> list[SeriesClipPlan]:
+    """Раскладка клипов по ресурсам: нижний кусок + старт музыки на каждый клип.
+
+    enabled — маска «рендерить ли клип» (для галочек в таблице плана):
+    отключённым клипам ресурсы не выделяются и не расходуются, следующих
+    клипов это не сдвигает. seed делает перевыделение (при переключении
+    галочек) детерминированным в рамках одного диалога.
+
+    Музыка (cfg.music_series_mode):
+    - continue: клип продолжает трек с места, где закончился предыдущий
+      РЕНДЕРЕННЫЙ клип; если трек кончается посреди клипа — с начала по кругу;
+    - random: каждый клип — случайный фрагмент трека.
+    """
+    clips = split_series(analysis.segments, analysis.words, cfg)
+    if not clips:
+        return []
+
+    files = [f for f in (bottom_files or []) if Path(f).is_file()]
+    if not files:
+        raise RuntimeError("Для серии нужно хотя бы одно нижнее видео в списке.")
+    pool = BottomPool(files, cfg.bottom_pool_mode, seed=seed)
+
+    music_len = 0.0
+    if music_path and Path(music_path).is_file():
+        try:
+            music_len = media_duration(music_path)
+        except RuntimeError:
+            music_len = 0.0
+    rng = random.Random(seed)
+    music_pos = 0.0
+
+    plans: list[SeriesClipPlan] = []
+    for i, clip_segs in enumerate(clips):
+        dur = sum(s.end - s.start for s in clip_segs)
+        is_on = enabled[i] if enabled and i < len(enabled) else True
+
+        chunk = pool.next_chunk(dur + _BOTTOM_MARGIN) if is_on else None
+        bottom_file = chunk.file if chunk else ""
+        bottom_start = chunk.start if chunk else 0.0
+        bottom_loop = chunk.loop if chunk else False
+
+        music_start, music_loop = 0.0, True
+        if music_path and is_on:
+            if cfg.music_series_mode == "random" and music_len > 0:
+                if music_len >= dur:
+                    music_start = rng.uniform(0.0, music_len - dur)
+                    music_loop = False
+                else:
+                    music_start = rng.uniform(0.0, max(0.1, music_len))
+                    music_loop = True
+            else:  # continue: продолжаем с места предыдущего клипа
+                start = music_pos % music_len if music_len > 0 else 0.0
+                if music_len > 0 and start + dur <= music_len:
+                    music_start, music_loop = start, False
+                else:  # трек кончается посреди клипа — с начала по кругу
+                    music_start, music_loop = 0.0, True
+                music_pos = (music_start + dur) % music_len if music_len > 0 else 0.0
+
+        plans.append(SeriesClipPlan(
+            index=i + 1,
+            segments=clip_segs,
+            duration=dur,
+            source_start=clip_segs[0].start,
+            source_end=clip_segs[-1].end,
+            bottom_file=bottom_file,
+            bottom_start=bottom_start,
+            bottom_loop=bottom_loop,
+            music_start=music_start,
+            music_loop=music_loop,
+            enabled=is_on,
+        ))
+
+    log.info("План серии: %d клипов (%d включено)", len(plans),
+             sum(1 for p in plans if p.enabled))
+    return plans
+
+
+def render_series(
+    source: str,
+    plans: list[SeriesClipPlan],
+    words: list[Word],
+    music_path: str | None,
+    cfg: Settings,
+    out_dir: str | Path,
+    progress: ProgressCB | None = None,
+    cancel_event=None,
+) -> list[SeriesItemResult]:
+    """Рендер серии по плану. Ошибка одного клипа не останавливает серию.
+
+    Рендерятся только включённые (enabled) клипы, строго по порядку.
+    Имена файлов: <имя_исходника>_part_<номер>.mp4 (номер совпадает с
+    номером в плане, даже если часть клипов отключена).
+    Отмена: завершённые клипы остаются на диске, недоделанный — нет.
+    """
+    report = progress or (lambda f, l: None)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    enabled = [p for p in plans if p.enabled]
+    if not enabled:
+        raise RuntimeError("Все клипы отключены — нечего рендерить.")
+    n = len(enabled)
+
+    stem = Path(source).stem
+    width = max(2, len(str(len(plans))))
+    results: list[SeriesItemResult] = []
+    done = 0
+
+    for p in plans:
+        if not p.enabled:
+            results.append(SeriesItemResult(p.index, None, False, "пропущен (отключён)"))
+            continue
+        if cancel_event is not None and cancel_event.is_set():
+            break
+
+        out = out_dir / f"{stem}_part_{p.index:0{width}d}.mp4"
+        base, weight = done / n, 1.0 / n
+        try:
+            export_video(
+                source, p.bottom_file, music_path, cfg, out,
+                plan=SegmentPlan(video=str(source), segments=p.segments),
+                words=words,   # тайминги пересчитаются относительно начала клипа
+                bottom_start=None if p.bottom_loop else p.bottom_start,
+                bottom_loop=p.bottom_loop,
+                music_start=p.music_start,
+                music_loop=p.music_loop,
+                progress=lambda f, l, b=base, w=weight, t=p.index:
+                    report(b + w * f, f"Клип {t} из {n}: {l}"),
+                cancel_event=cancel_event,
+            )
+            results.append(SeriesItemResult(p.index, out, True, "OK"))
+            done += 1
+        except Cancelled:
+            results.append(SeriesItemResult(p.index, None, False, "отменён"))
+            break
+        except Exception as e:  # noqa: BLE001 — ошибка клипа не валит серию
+            log.exception("Клип %d упал", p.index)
+            results.append(SeriesItemResult(p.index, None, False, str(e)))
+
+    ok = sum(1 for r in results if r.ok)
+    log.info("Серия: готово %d из %d клипов", ok, n)
+    return results
+
+
 def build_series(
     source: str,
     bottom_files: list[str],
@@ -179,27 +362,13 @@ def build_series(
     out_dir: str | Path,
     progress: ProgressCB | None = None,
     cancel_event=None,
-) -> list[Path]:
-    """Один длинный исходник -> серия готовых клипов в out_dir.
+) -> list[SeriesItemResult]:
+    """Всё за один вызов: анализ -> план -> рендер (неинтерактивный путь).
 
-    Анализ делается один раз; каждый клип рендерится общим пайплайном.
-    Нижние видео берутся из пула (core.bottom_pool): клип №1 — первый кусок
-    первого файла, следующий клип — следующий кусок, и т.д. по режиму
-    cfg.bottom_pool_mode; позиция (файл + тайм-код) помнится между клипами.
-    Возвращает список путей к клипам (по порядку исходника).
+    Интерактивный путь (GUI) делает то же самое по шагам:
+    analyze -> allocate_series -> render_series.
     """
     report = progress or (lambda f, l: None)
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    files = [f for f in (bottom_files or []) if Path(f).is_file()]
-    if not files:
-        raise RuntimeError("Для серии нужно хотя бы одно нижнее видео в списке.")
-    pool = BottomPool(files, cfg.bottom_pool_mode)
-
-    # 1. Анализ всего исходника один раз. target_duration=0 отключает
-    #    усечение «лучших моментов» — для серии нужны все сегменты подряд.
-    #    (analyze не поддерживает отмену — она начнёт действовать с рендера.)
     report(0.0, "Анализ исходника")
     analysis = analyze(
         source, replace(cfg, target_duration=0.0),
@@ -207,40 +376,11 @@ def build_series(
     )
     log.info("Анализ: %d сегментов, %d слов", len(analysis.segments), len(analysis.words))
 
-    # 2. Раскладка по клипам.
-    clips = split_series(analysis.segments, analysis.words, cfg)
-    if not clips:
-        raise RuntimeError("Не удалось выделить ни одного клипа: нет речи и движения?")
-    total_content = sum(s.end - s.start for c in clips for s in c)
-    log.info("Серия: %d клипов, суммарно %.1f с контента", len(clips), total_content)
-
-    # 3. Рендер каждого клипа общим пайплайном. Нижнее видео — кусок из пула:
-    #    клип №1 берёт начало первого файла, следующий — продолжение, и т.д.
-    #    Запрашиваем длительность клипа + запас на округление кадров при вырезке.
-    stem = Path(source).stem
-    width = max(2, len(str(len(clips))))
-    paths: list[Path] = []
-    n = len(clips)
-    for i, clip_segs in enumerate(clips):
-        if cancel_event is not None and cancel_event.is_set():
-            break
-        clip_dur = sum(s.end - s.start for s in clip_segs)
-        chunk = pool.next_chunk(clip_dur + _BOTTOM_MARGIN)
-        log.info("Клип %d: нижний кусок %s @ %.2f с",
-                 i + 1, Path(chunk.file).name, chunk.start)
-        out = out_dir / f"{stem}_part{i + 1:0{width}d}.mp4"
-        plan = SegmentPlan(video=str(source), segments=clip_segs)
-        export_video(
-            source, chunk.file, music_path, cfg, out,
-            plan=plan, words=analysis.words,
-            bottom_start=None if chunk.loop else chunk.start,
-            bottom_loop=chunk.loop,
-            progress=lambda f, l, b=0.10 + 0.90 * i / n, w=0.90 / n, t=i + 1:
-                report(b + w * f, f"[{t}/{n}] {Path(out).name}: {l}"),
-            cancel_event=cancel_event,
-        )
-        paths.append(out)
-        log.info("Клип %d/%d готов: %s (позиция пула: %s)",
-                 i + 1, n, out, pool.state())
-
-    return paths
+    plan_cfg = cfg
+    plans = allocate_series(analysis, plan_cfg, bottom_files, music_path)
+    report(0.10, "План готов")
+    return render_series(
+        source, plans, analysis.words, music_path, cfg, out_dir,
+        progress=lambda f, l: report(0.10 + 0.90 * f, l),
+        cancel_event=cancel_event,
+    )

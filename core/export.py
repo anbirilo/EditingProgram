@@ -40,11 +40,15 @@ def export_video(
     cancel_event=None,
     bottom_start: float | None = None,
     bottom_loop: bool = False,
+    music_start: float | None = None,
+    music_loop: bool = True,
 ) -> Path:
     """Собрать вертикальный ролик из одного исходника.
 
     plan/words — готовый результат анализа (из GUI). Если не переданы,
     анализ выполняется на месте (так работает пакетная обработка).
+    bottom_start/bottom_loop и music_start/music_loop — куски нижнего видео
+    и музыки для серии клипов (по умолчанию — старое поведение целиком).
     """
     report = progress or (lambda f, l: None)
     out = Path(out_path)
@@ -94,6 +98,8 @@ def export_video(
             frame, music_path, tmp / "mix.m4a", cfg,
             progress=lambda f: report(base_shift + weights[0] + weights[1] + weights[2] + weights[3] * f, "Музыка"),
             cancel_event=cancel_event,
+            music_start=music_start,
+            music_loop=music_loop,
         )
         audio.mux_audio(frame, mix, out)
     else:

@@ -29,11 +29,31 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from config.settings import settings  # noqa: E402
 from core.analyzer import analyze  # noqa: E402
 from core.probe import probe  # noqa: E402
-from core.series import build_series, split_series  # noqa: E402
+from core.series import (  # noqa: E402
+    allocate_series,
+    build_series,
+    render_series,
+    split_series,
+)
 from core.segments import Segment  # noqa: E402
 from core.asr import Word  # noqa: E402
 from tests.make_series_clip import make_series_clip  # noqa: E402
 from utils.logging_setup import setup_logging  # noqa: E402
+
+
+def tmp_music_long() -> Path:
+    """Длинный музыкальный трек (60 с) для проверки «продолжения»."""
+    from core.ffmpeg_check import ensure_ffmpeg
+    from utils.run import run_tool
+
+    path = ROOT / "tests" / "tmp" / "music_long.wav"
+    if not path.exists():
+        run_tool([
+            ensure_ffmpeg()["ffmpeg"], "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=frequency=300:duration=60",
+            "-af", "volume=8.0", str(path),
+        ])
+    return path
 
 results: list[tuple[str, bool | None, str]] = []
 
@@ -138,25 +158,92 @@ def main() -> int:
                        for i in range(len(clips_real) - 1))
     check("Границы: не посреди слова, в паузе или на конце фразы", bounds_ok, detail)
 
-    # Сквозной рендер (пул из одного нижнего видео).
+    # План ресурсов: музыка (60-с трек) продолжается с места предыдущего клипа.
+    music_long = tmp_music_long()
+    plans_alloc = allocate_series(analysis, real_cfg, [str(bottom)], str(music_long))
+    check("Музыка: первый клип с начала трека",
+          len(plans_alloc) >= 1 and plans_alloc[0].music_start == 0.0
+          and not plans_alloc[0].music_loop)
+    if len(plans_alloc) >= 2:
+        expected_start = plans_alloc[0].duration
+        check("Музыка: следующий клип продолжает трек",
+              abs(plans_alloc[1].music_start - expected_start) < 0.3,
+              f"старт {plans_alloc[1].music_start:.2f} (конец клипа 1: {expected_start:.2f})")
+    cfg_rand = replace(real_cfg, music_series_mode="random")
+    plans_rand = allocate_series(analysis, cfg_rand, [str(bottom)], str(music_long))
+    check("Музыка: случайный фрагмент в границах трека",
+          all(0 <= p.music_start <= 60 - p.duration + 0.01 and not p.music_loop
+              for p in plans_rand))
+
+    # Сквозной рендер (пул из одного нижнего видео, ошибки не должно быть).
     out_dir = ROOT / "output" / "series"
-    paths = build_series(str(clip), [str(bottom)], str(music), real_cfg, out_dir)
-    ok_files = all(Path(p).is_file() and Path(p).stat().st_size > 100_000 for p in paths)
-    infos = [probe(p) for p in paths] if ok_files else []
+    series_results = build_series(str(clip), [str(bottom)], str(music), real_cfg, out_dir)
+    ok_items = [r for r in series_results if r.ok]
+    paths = [r.path for r in ok_items]
+    check("Имена файлов <имя>_part_NN.mp4",
+          all(Path(p).name == f"series_test_part_{r.index:02d}.mp4"
+              for r, p in zip(ok_items, paths)),
+          ", ".join(Path(p).name for p in paths))
+    infos = [probe(p) for p in paths]
     check("Все клипы отрендерены (1080x1920, со звуком)",
           len(paths) == len(clips_real)
           and all((i.width, i.height) == (1080, 1920) and i.has_audio for i in infos),
           f"файлов {len(paths)}: {[f'{i.duration:.1f}с' for i in infos]}")
 
-    # 5. Диалог серии строится headless.
+    # Ошибка одного клипа не останавливает серию: средний клип с битым нижним
+    # файлом (цель 6±2 -> клипов >= 3, чтобы ошибочный был в середине).
+    cfg_err = replace(real_cfg, series_clip_duration=6, series_tolerance=2,
+                      series_min_last=2)
+    plans_err = allocate_series(analysis, cfg_err, [str(bottom)], str(music_long))
+    if len(plans_err) >= 3:
+        plans_err[1].bottom_file = "Z:/nonexistent_bottom.mp4"
+        results_err = render_series(str(clip), plans_err, analysis.words,
+                                    str(music_long), cfg_err, out_dir / "errors")
+        check("Ошибка клипа не останавливает серию",
+              len(results_err) == len(plans_err)
+              and results_err[0].ok and not results_err[1].ok and results_err[2].ok,
+              "; ".join(f"#{r.index}: {r.message}" for r in results_err))
+        check("Успешные клипы соседние ошибке записаны",
+              results_err[0].path.is_file() and results_err[2].path.is_file())
+    else:
+        check("Ошибка клипа не останавливает серию", None,
+              f"клипов мало ({len(plans_err)})")
+
+    # Отмена до старта — ничего не рендерится, исключения нет.
+    import threading
+    cancel = threading.Event()
+    cancel.set()
+    results_c = render_series(str(clip), plans_alloc, analysis.words,
+                              str(music_long), real_cfg, out_dir / "cancelled",
+                              cancel_event=cancel)
+    check("Отмена до старта не падает", results_c == [])
+
+    # 5. Диалог серии строится headless: анализ переиспользуется,
+    #    галочки пересчитывают план, таблица заполняется.
     app = QApplication.instance() or QApplication([])
+    from PySide6.QtCore import Qt
+
     from ui.series_dialog import SeriesDialog
 
-    dlg = SeriesDialog(replace(settings), str(clip), [str(bottom)], str(music))
-    dlg.spin_duration.setValue(20)
+    dlg = SeriesDialog(replace(settings), str(clip), [str(bottom)], str(music_long),
+                       existing_analysis=analysis)
+    dlg.spin_duration.setValue(real_cfg.series_clip_duration)
+    dlg.spin_tolerance.setValue(real_cfg.series_tolerance)
+    dlg.spin_min_last.setValue(real_cfg.series_min_last)
+    if dlg._plan_worker is not None:
+        dlg._plan_worker.wait()   # планирование с готовым анализом мгновенно
+    dlg._on_planned((analysis, plans_alloc))
+    check("Таблица плана заполнена",
+          dlg.table.rowCount() == len(plans_alloc)
+          and dlg.table.item(0, 1).text() == "1")
+    dlg.table.item(0, 0).setCheckState(Qt.Unchecked)   # выключить клип 1
+    check("Галочка пересчитывает план",
+          dlg._plans[0].enabled is False
+          and dlg.table.item(0, 4).text() == "—"
+          and dlg.btn_render.text().endswith(f"({len(plans_alloc) - 1} клипов)"))
+    dlg.table.item(0, 0).setCheckState(Qt.Checked)
     dlg.grab()
-    check("Диалог серии строится и перерисовывается",
-          dlg.spin_duration.value() == 20)
+    check("Диалог серии строится и перерисовывается", True)
 
     failed = [n for n, ok, _ in results if ok is False]
     print(f"\nПройдено проверок: {len(results) - len(failed)}/{len(results)}"

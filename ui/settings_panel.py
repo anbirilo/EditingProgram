@@ -134,6 +134,12 @@ class SettingsPanel(QWidget):
         idx = self.bottom_pool_mode.findData(cfg.bottom_pool_mode)
         self.bottom_pool_mode.setCurrentIndex(max(0, idx))
         f4.addRow("Режим", self.bottom_pool_mode)
+        self.music_series_mode = QComboBox()
+        self.music_series_mode.addItem("Продолжать трек по клипам", "continue")
+        self.music_series_mode.addItem("Случайный фрагмент на клип", "random")
+        idx = self.music_series_mode.findData(cfg.music_series_mode)
+        self.music_series_mode.setCurrentIndex(max(0, idx))
+        f4.addRow("Музыка в серии", self.music_series_mode)
         root.addWidget(g4)
 
         # --- Пресеты ---
@@ -209,6 +215,7 @@ class SettingsPanel(QWidget):
         cfg.divider_height = int(self.divider_height.value())
         cfg.divider_color = self.divider_color.color()
         cfg.bottom_pool_mode = self.bottom_pool_mode.currentData()
+        cfg.music_series_mode = self.music_series_mode.currentData()
         return cfg
 
     def load_from(self, cfg: Settings) -> None:
@@ -239,3 +246,5 @@ class SettingsPanel(QWidget):
         self.divider_color.set_color(cfg.divider_color)
         idx = self.bottom_pool_mode.findData(cfg.bottom_pool_mode)
         self.bottom_pool_mode.setCurrentIndex(max(0, idx))
+        idx = self.music_series_mode.findData(cfg.music_series_mode)
+        self.music_series_mode.setCurrentIndex(max(0, idx))

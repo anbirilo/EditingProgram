@@ -46,6 +46,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("VerticalCut — вертикальные шортсы 9:16")
         self.cfg = Settings()
         self._analysis = None            # core.analyzer.AnalysisResult
+        self._analysis_cfg = None        # конфиг, с которым делался анализ
         self._plan: SegmentPlan | None = None
         self._worker: AnalyzeWorker | ExportWorker | None = None
 
@@ -95,7 +96,7 @@ class MainWindow(QMainWindow):
         self.btn_analyze = QPushButton("Анализировать")
         self.btn_export = QPushButton("Экспорт…")
         self.btn_batch = QPushButton("Пакетная обработка…")
-        self.btn_series = QPushButton("Серия клипов…")
+        self.btn_series = QPushButton("Создать серию…")
         self.btn_analyze.clicked.connect(self._on_analyze)
         self.btn_export.clicked.connect(self._on_export)
         self.btn_batch.clicked.connect(self._on_batch)
@@ -197,6 +198,7 @@ class MainWindow(QMainWindow):
     def _on_main_changed(self) -> None:
         """Сменился исходник — прошлый анализ недействителен."""
         self._analysis = None
+        self._analysis_cfg = None
         self._plan = None
         self.timeline.clear()
         self.preview.set_video(self.ed_main.text() or None)
@@ -224,7 +226,8 @@ class MainWindow(QMainWindow):
             return
 
         self.cfg = self._settings_panel.apply_to(self.cfg)
-        worker = AnalyzeWorker(main, replace(self.cfg))
+        self._analysis_cfg = replace(self.cfg)
+        worker = AnalyzeWorker(main, self._analysis_cfg)
         worker.progress.connect(self._on_progress)
         worker.finished_ok.connect(self._on_analyzed)
         worker.failed.connect(self._on_failed)
@@ -323,8 +326,15 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Нет файла", "Укажите существующее основное видео.")
             return
         self.cfg = self._settings_panel.apply_to(self.cfg)
+        # Готовый анализ переиспользуем, только если он полный (без усечения
+        # по целевой длительности) и сделан для этого же файла.
+        existing = None
+        if (self._analysis is not None and self._analysis_cfg is not None
+                and self._analysis_cfg.target_duration == 0
+                and Path(self._analysis.info.path) == Path(main)):
+            existing = self._analysis
         dlg = SeriesDialog(replace(self.cfg), main, self._bottom_files(),
-                           self.ed_music.text() or None, self)
+                           self.ed_music.text() or None, existing_analysis=existing)
         dlg.exec()
 
     # ---------------- прогресс/ошибки/пресеты ----------------

@@ -33,10 +33,14 @@ def mix_audio(
     duration: float | None = None,
     progress=None,
     cancel_event=None,
+    music_start: float | None = None,
+    music_loop: bool = True,
 ) -> Path:
     """Речь из speech_video + музыка с fade и ducking -> .m4a.
 
     - Музыка зацикливается, если короче ролика, и обрезается, если длиннее.
+    - music_start — стартовый тайм-код музыки (серия клипов продолжает трек
+      с места предыдущего клипа). None = с нуля, зацикливание (старое поведение).
     - duration — длительность итогового ролика (по умолчанию — самого speech_video).
     """
     from core.ffmpeg_check import ensure_ffmpeg
@@ -77,11 +81,17 @@ def mix_audio(
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    music_opts: list[str] = []
+    if music_start is None or music_loop:
+        music_opts += ["-stream_loop", "-1"]
+    if music_start is not None:
+        music_opts += ["-ss", f"{music_start:.3f}"]
+
     args = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
         "-progress", "pipe:1", "-nostats",
         "-i", str(speech_video),
-        "-stream_loop", "-1", "-i", str(music_path),   # музыка - бесконечный цикл
+        *music_opts, "-i", str(music_path),   # музыка — цикл и/или старт с места
         "-filter_complex", graph,
         "-map", "[a]",
         "-t", f"{duration:.3f}",
