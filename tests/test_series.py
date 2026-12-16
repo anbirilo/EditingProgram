@@ -138,9 +138,9 @@ def main() -> int:
                        for i in range(len(clips_real) - 1))
     check("Границы: не посреди слова, в паузе или на конце фразы", bounds_ok, detail)
 
-    # Сквозной рендер.
+    # Сквозной рендер (пул из одного нижнего видео).
     out_dir = ROOT / "output" / "series"
-    paths = build_series(str(clip), str(bottom), str(music), real_cfg, out_dir)
+    paths = build_series(str(clip), [str(bottom)], str(music), real_cfg, out_dir)
     ok_files = all(Path(p).is_file() and Path(p).stat().st_size > 100_000 for p in paths)
     infos = [probe(p) for p in paths] if ok_files else []
     check("Все клипы отрендерены (1080x1920, со звуком)",
@@ -152,7 +152,7 @@ def main() -> int:
     app = QApplication.instance() or QApplication([])
     from ui.series_dialog import SeriesDialog
 
-    dlg = SeriesDialog(replace(settings), str(clip), str(bottom), str(music))
+    dlg = SeriesDialog(replace(settings), str(clip), [str(bottom)], str(music))
     dlg.spin_duration.setValue(20)
     dlg.grab()
     check("Диалог серии строится и перерисовывается",

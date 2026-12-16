@@ -21,12 +21,17 @@ from typing import Callable
 from config.settings import Settings
 from core.analyzer import analyze
 from core.asr import Word
+from core.bottom_pool import BottomPool
 from core.export import export_video
 from core.segments import Segment, SegmentPlan
 
 log = logging.getLogger(__name__)
 
 ProgressCB = Callable[[float, str], None]
+
+# Запас при запросе куска нижнего видео: длительность после вырезки может
+# отличаться от суммы сегментов на пару кадров, кусок должен её покрывать.
+_BOTTOM_MARGIN = 0.5
 
 _SENTENCE_ENDS = ".!?"
 
@@ -168,7 +173,7 @@ def split_series(
 
 def build_series(
     source: str,
-    bottom_video: str,
+    bottom_files: list[str],
     music_path: str | None,
     cfg: Settings,
     out_dir: str | Path,
@@ -178,11 +183,19 @@ def build_series(
     """Один длинный исходник -> серия готовых клипов в out_dir.
 
     Анализ делается один раз; каждый клип рендерится общим пайплайном.
+    Нижние видео берутся из пула (core.bottom_pool): клип №1 — первый кусок
+    первого файла, следующий клип — следующий кусок, и т.д. по режиму
+    cfg.bottom_pool_mode; позиция (файл + тайм-код) помнится между клипами.
     Возвращает список путей к клипам (по порядку исходника).
     """
     report = progress or (lambda f, l: None)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    files = [f for f in (bottom_files or []) if Path(f).is_file()]
+    if not files:
+        raise RuntimeError("Для серии нужно хотя бы одно нижнее видео в списке.")
+    pool = BottomPool(files, cfg.bottom_pool_mode)
 
     # 1. Анализ всего исходника один раз. target_duration=0 отключает
     #    усечение «лучших моментов» — для серии нужны все сегменты подряд.
@@ -201,7 +214,9 @@ def build_series(
     total_content = sum(s.end - s.start for c in clips for s in c)
     log.info("Серия: %d клипов, суммарно %.1f с контента", len(clips), total_content)
 
-    # 3. Рендер каждого клипа общим пайплайном.
+    # 3. Рендер каждого клипа общим пайплайном. Нижнее видео — кусок из пула:
+    #    клип №1 берёт начало первого файла, следующий — продолжение, и т.д.
+    #    Запрашиваем длительность клипа + запас на округление кадров при вырезке.
     stem = Path(source).stem
     width = max(2, len(str(len(clips))))
     paths: list[Path] = []
@@ -209,16 +224,23 @@ def build_series(
     for i, clip_segs in enumerate(clips):
         if cancel_event is not None and cancel_event.is_set():
             break
+        clip_dur = sum(s.end - s.start for s in clip_segs)
+        chunk = pool.next_chunk(clip_dur + _BOTTOM_MARGIN)
+        log.info("Клип %d: нижний кусок %s @ %.2f с",
+                 i + 1, Path(chunk.file).name, chunk.start)
         out = out_dir / f"{stem}_part{i + 1:0{width}d}.mp4"
         plan = SegmentPlan(video=str(source), segments=clip_segs)
         export_video(
-            source, bottom_video, music_path, cfg, out,
+            source, chunk.file, music_path, cfg, out,
             plan=plan, words=analysis.words,
+            bottom_start=None if chunk.loop else chunk.start,
+            bottom_loop=chunk.loop,
             progress=lambda f, l, b=0.10 + 0.90 * i / n, w=0.90 / n, t=i + 1:
                 report(b + w * f, f"[{t}/{n}] {Path(out).name}: {l}"),
             cancel_event=cancel_event,
         )
         paths.append(out)
-        log.info("Клип %d/%d готов: %s", i + 1, n, out)
+        log.info("Клип %d/%d готов: %s (позиция пула: %s)",
+                 i + 1, n, out, pool.state())
 
     return paths

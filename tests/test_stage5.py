@@ -64,7 +64,7 @@ def main() -> int:
     win = MainWindow()
     win.resize(1200, 800)
     win.ed_main.setText(str(clip))
-    win.ed_bottom.setText(str(bottom))
+    win.bottom_list.addItem(str(bottom))
     win.ed_music.setText(str(music))
     win.preview.grab()      # форсирует paintEvent всех детей
     win.timeline.grab()

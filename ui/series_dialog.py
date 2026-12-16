@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -26,19 +27,20 @@ from PySide6.QtWidgets import (
 )
 
 from config.settings import Settings
+from core.bottom_pool import MODE_LABELS
 from ui.workers import SeriesWorker
 
 _FILE_FILTER = "Видео (*.mp4 *.mov *.avi *.mkv *.webm)"
 
 
 class SeriesDialog(QDialog):
-    def __init__(self, cfg: Settings, main_video: str, bottom_video: str,
+    def __init__(self, cfg: Settings, main_video: str, bottom_files: list[str],
                  music_path: str | None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Серия клипов из одного видео")
-        self.resize(620, 480)
+        self.resize(620, 500)
         self._cfg = cfg
-        self._bottom = bottom_video
+        self._bottom_files = [f for f in (bottom_files or []) if Path(f).is_file()]
         self._music = music_path
         self._worker = None
 
@@ -52,6 +54,12 @@ class SeriesDialog(QDialog):
         src_row.addWidget(self.ed_source, stretch=1)
         src_row.addWidget(btn_src)
         form.addRow("Исходник:", src_row)
+
+        self.list_bottom = QListWidget()
+        self.list_bottom.addItems(self._bottom_files)
+        self.list_bottom.setMaximumHeight(72)
+        mode_label = MODE_LABELS.get(cfg.bottom_pool_mode, cfg.bottom_pool_mode)
+        form.addRow(f"Пул нижних видео (режим: {mode_label}):", self.list_bottom)
 
         self.spin_duration = QDoubleSpinBox()
         self.spin_duration.setRange(5.0, 600.0)
@@ -135,7 +143,7 @@ class SeriesDialog(QDialog):
         )
         self.btn_run.setEnabled(False)
         self.bar.show()
-        self._worker = SeriesWorker(source, self._bottom, self._music,
+        self._worker = SeriesWorker(source, self._bottom_files, self._music,
                                     cfg, self.ed_out.text().strip())
         self._worker.progress.connect(self._on_progress)
         self._worker.finished_ok.connect(self._on_done)

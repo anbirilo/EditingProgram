@@ -145,11 +145,11 @@ class SeriesWorker(QThread):
     failed = Signal(str)
     cancelled = Signal()
 
-    def __init__(self, source: str, bottom_video: str, music_path: str | None,
+    def __init__(self, source: str, bottom_files: list[str], music_path: str | None,
                  cfg: Settings, out_dir: str, parent=None):
         super().__init__(parent)
         self._source = source
-        self._bottom = bottom_video
+        self._bottom_files = bottom_files
         self._music = music_path
         self._cfg = cfg
         self._out_dir = out_dir
@@ -161,7 +161,7 @@ class SeriesWorker(QThread):
     def run(self) -> None:
         try:
             paths = build_series(
-                self._source, self._bottom, self._music, replace(self._cfg),
+                self._source, self._bottom_files, self._music, replace(self._cfg),
                 self._out_dir,
                 progress=lambda f, l: self.progress.emit(f, l),
                 cancel_event=self._cancel_event,

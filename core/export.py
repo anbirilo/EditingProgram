@@ -38,6 +38,8 @@ def export_video(
     words: list | None = None,
     progress: ProgressCB | None = None,
     cancel_event=None,
+    bottom_start: float | None = None,
+    bottom_loop: bool = False,
 ) -> Path:
     """Собрать вертикальный ролик из одного исходника.
 
@@ -72,6 +74,8 @@ def export_video(
         str(cut), bottom_video, str(tmp / "frame.mp4"), cfg,
         progress=lambda f: report(base_shift + weights[0] + weights[1] * f, "Сборка кадра"),
         cancel_event=cancel_event,
+        bottom_start=bottom_start,
+        bottom_loop=bottom_loop,
     )
 
     # 3. Субтитры по словам с пересчитанными таймингами.

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from config.settings import Settings
+from core.bottom_pool import MODE_LABELS
 
 
 class ColorButton(QPushButton):
@@ -124,6 +125,17 @@ class SettingsPanel(QWidget):
         f3.addRow("Цвет разделителя", self.divider_color)
         root.addWidget(g3)
 
+        # --- Пул нижних видео ---
+        g4 = QGroupBox("Пул нижних видео (для серии клипов)")
+        f4 = QFormLayout(g4)
+        self.bottom_pool_mode = QComboBox()
+        for mode, label in MODE_LABELS.items():
+            self.bottom_pool_mode.addItem(label, mode)
+        idx = self.bottom_pool_mode.findData(cfg.bottom_pool_mode)
+        self.bottom_pool_mode.setCurrentIndex(max(0, idx))
+        f4.addRow("Режим", self.bottom_pool_mode)
+        root.addWidget(g4)
+
         # --- Пресеты ---
         row = QHBoxLayout()
         btn_save = QPushButton("Сохранить пресет…")
@@ -196,6 +208,7 @@ class SettingsPanel(QWidget):
         cfg.divider_enabled = self.divider_enabled.isChecked()
         cfg.divider_height = int(self.divider_height.value())
         cfg.divider_color = self.divider_color.color()
+        cfg.bottom_pool_mode = self.bottom_pool_mode.currentData()
         return cfg
 
     def load_from(self, cfg: Settings) -> None:
@@ -224,3 +237,5 @@ class SettingsPanel(QWidget):
         self.divider_enabled.setChecked(cfg.divider_enabled)
         self.divider_height.setValue(cfg.divider_height)
         self.divider_color.set_color(cfg.divider_color)
+        idx = self.bottom_pool_mode.findData(cfg.bottom_pool_mode)
+        self.bottom_pool_mode.setCurrentIndex(max(0, idx))

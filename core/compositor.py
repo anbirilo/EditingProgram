@@ -90,6 +90,8 @@ def compose_frame(
     duration: float | None = None,
     progress=None,
     cancel_event=None,
+    bottom_start: float | None = None,
+    bottom_loop: bool = False,
 ) -> Path:
     """Финальный кадр 1080x1920:
 
@@ -103,6 +105,11 @@ def compose_frame(
 
     Опциональный разделитель (cfg.divider_*) рисуется drawbox'ом ПОВЕРХ
     стыка — видео не сдвигаются, общая высота остаётся 1920.
+
+    Нижнее видео: по умолчанию (bottom_start=None) зацикливается с начала
+    — старое поведение одиночного экспорта. Для серии клипов пул выдаёт
+    кусок: bottom_start=тайм-код (без зацикливания), bottom_loop=True —
+    аварийное зацикливание с этого места, если кусков не хватило.
 
     Звук основного проходит насквозь (-map 0:a?); музыка миксуется
     отдельно (core/audio.py) и подменяется на этапе сборки без перекодирования.
@@ -147,11 +154,19 @@ def compose_frame(
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    # Входные опции нижнего видео: по умолчанию — бесконечный цикл с начала;
+    # для куска из пула — точный старт без цикла (или цикл в аварийном режиме).
+    bottom_input: list[str] = []
+    if bottom_start is None or bottom_loop:
+        bottom_input += ["-stream_loop", "-1"]
+    if bottom_start is not None:
+        bottom_input += ["-ss", f"{bottom_start:.3f}"]
+
     args = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
         "-progress", "pipe:1", "-nostats",
         "-i", str(main_video),
-        "-stream_loop", "-1", "-i", str(bottom_video),
+        *bottom_input, "-i", str(bottom_video),
         "-filter_complex", graph,
         "-map", "[v]",
         "-map", "0:a?",               # звук только у основного; нижнее — беззвучное

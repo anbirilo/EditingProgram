@@ -88,6 +88,7 @@ class Settings:
     series_tolerance: float = 8.0        # допустимое отклонение ±с
     series_min_last: float = 15.0        # минимальная длина последнего клипа, с
     series_merge_last: bool = True       # короткий хвост: присоединить (True) / отбросить (False)
+    bottom_pool_mode: str = "sequential_loop"  # sequential_loop / sequential_random / always_random
 
     def half_height(self) -> int:
         """Высота верхней и нижней половины кадра."""

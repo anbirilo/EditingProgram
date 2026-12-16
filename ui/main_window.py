@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -65,7 +66,27 @@ class MainWindow(QMainWindow):
         g_files = QGroupBox("Файлы")
         fl = QVBoxLayout(g_files)
         self.ed_main, row = self._file_row(fl, "Основное видео (*.mp4 *.mov *.avi *.mkv *.webm)")
-        self.ed_bottom, row = self._file_row(fl, "Нижнее видео (*.mp4 *.mov *.avi *.mkv *.webm)")
+
+        fl.addWidget(QLabel("Нижние видео — пул для серии "
+                            "(одиночный экспорт берёт первое):"))
+        self.bottom_list = QListWidget()
+        self.bottom_list.setSelectionMode(QListWidget.ExtendedSelection)
+        self.bottom_list.setMaximumHeight(96)
+        fl.addWidget(self.bottom_list)
+        brow = QHBoxLayout()
+        btn_add_bottom = QPushButton("Добавить…")
+        btn_del_bottom = QPushButton("Убрать")
+        btn_up = QPushButton("↑")
+        btn_down = QPushButton("↓")
+        btn_add_bottom.clicked.connect(self._add_bottom)
+        btn_del_bottom.clicked.connect(self._del_bottom)
+        btn_up.clicked.connect(lambda: self._move_bottom(-1))
+        btn_down.clicked.connect(lambda: self._move_bottom(1))
+        for b in (btn_add_bottom, btn_del_bottom, btn_up, btn_down):
+            brow.addWidget(b)
+        self._bottom_buttons = (btn_add_bottom, btn_del_bottom, btn_up, btn_down)
+        fl.addLayout(brow)
+
         self.ed_music, row = self._file_row(fl, "Музыка (необязательно) (*.mp3 *.wav *.m4a *.flac *.ogg)")
         left_lay.addWidget(g_files)
 
@@ -144,6 +165,33 @@ class MainWindow(QMainWindow):
         btn.clicked.connect(browse)
         return edit, row
 
+    # ---------------- список нижних видео ----------------
+
+    def _add_bottom(self) -> None:
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Добавить нижние видео", "",
+            "Видео (*.mp4 *.mov *.avi *.mkv *.webm)")
+        self.bottom_list.addItems(files)
+
+    def _del_bottom(self) -> None:
+        for item in self.bottom_list.selectedItems():
+            self.bottom_list.takeItem(self.bottom_list.row(item))
+
+    def _move_bottom(self, delta: int) -> None:
+        rows = sorted(self.bottom_list.row(i) for i in self.bottom_list.selectedItems())
+        order = rows if delta < 0 else reversed(rows)
+        for r in order:
+            target = r + delta
+            if 0 <= target < self.bottom_list.count():
+                item = self.bottom_list.takeItem(r)
+                self.bottom_list.insertItem(target, item)
+                item.setSelected(True)
+
+    def _bottom_files(self) -> list[str]:
+        """Путь всех нижних видео из списка (по порядку)."""
+        return [self.bottom_list.item(i).text()
+                for i in range(self.bottom_list.count())]
+
     # ---------------- анализ ----------------
 
     def _on_main_changed(self) -> None:
@@ -164,7 +212,8 @@ class MainWindow(QMainWindow):
     def _set_busy(self, busy: bool) -> None:
         for w in (self.btn_analyze, self.btn_export, self.btn_batch, self.btn_series,
                   self.timeline, self._settings_panel,
-                  self.ed_main, self.ed_bottom, self.ed_music):
+                  self.ed_main, self.ed_music, self.bottom_list,
+                  *self._bottom_buttons):
             w.setEnabled(not busy)
         self._bar.setVisible(busy)
 
@@ -201,6 +250,11 @@ class MainWindow(QMainWindow):
         if self._plan is None or not self._plan.segments:
             QMessageBox.warning(self, "Нечего экспортировать", "Сначала запустите анализ.")
             return
+        bottoms = [f for f in self._bottom_files() if Path(f).is_file()]
+        if not bottoms:
+            QMessageBox.warning(self, "Нет нижнего видео",
+                                "Добавьте хотя бы одно нижнее видео в списке слева.")
+            return
         main = Path(self.ed_main.text())
         default_out = str(main.with_name(f"{main.stem}_vertical.mp4"))
         out, _ = QFileDialog.getSaveFileName(self, "Куда сохранить ролик", default_out,
@@ -211,7 +265,7 @@ class MainWindow(QMainWindow):
         self.cfg = self._settings_panel.apply_to(self.cfg)
         worker = ExportWorker(
             main_video=str(main),
-            bottom_video=self.ed_bottom.text(),
+            bottom_video=bottoms[0],   # одиночный экспорт использует первое видео пула
             music_path=self.ed_music.text() or None,
             plan=self._plan,
             words=self._analysis.words if self._analysis else [],
@@ -253,8 +307,9 @@ class MainWindow(QMainWindow):
     def _on_batch(self) -> None:
         from ui.batch_dialog import BatchDialog
 
+        bottoms = [f for f in self._bottom_files() if Path(f).is_file()]
         self.cfg = self._settings_panel.apply_to(self.cfg)
-        dlg = BatchDialog(replace(self.cfg), self.ed_bottom.text(),
+        dlg = BatchDialog(replace(self.cfg), bottoms[0] if bottoms else "",
                           self.ed_music.text() or None, self)
         dlg.exec()
 
@@ -268,7 +323,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Нет файла", "Укажите существующее основное видео.")
             return
         self.cfg = self._settings_panel.apply_to(self.cfg)
-        dlg = SeriesDialog(replace(self.cfg), main, self.ed_bottom.text(),
+        dlg = SeriesDialog(replace(self.cfg), main, self._bottom_files(),
                            self.ed_music.text() or None, self)
         dlg.exec()
 
